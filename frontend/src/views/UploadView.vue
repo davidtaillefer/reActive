@@ -252,11 +252,11 @@
               </Field>
 
               <Field label="Device">
-                <input type="number" v-model.number="act.device" class="form-control form-control-sm" />
+                <input type="text" v-model="act.device" class="form-control form-control-sm" />
               </Field>
 
-              <Field label="Offset">
-                <input type="number" v-model.number="act.tzoffset" class="form-control form-control-sm" />
+              <Field label="Timezone">
+                <input type="text" v-model="act.timezone" class="form-control form-control-sm" />
               </Field>
 
             </div>
@@ -294,7 +294,7 @@ const createActivityTemplate = () => ({
   intensity: null, distance: 0.0, avgspeed: 0.0, latitude: 0.0, longitude: 0.0,
   secondhrmfile: '', equipment: null, equipmentOptions: [], heartrate: 0, comments: '', ascent: 0,
   calories: 0, avgcadence: 0, avgpower: 0, device: 'test', ate: 0.0, ante: 0.0,
-  training_load: 0, workout_feel: 0, workout_rpe: 0, offset: 0
+  training_load: 0, workout_feel: 0, workout_rpe: 0, timezone: ''
 });
 
 const fetchHrmData = async (hrmfile: string) => {
@@ -315,6 +315,7 @@ const appendHrmDataToActivities = async (hrmfile: string, rawData: any) => {
   if (!rawData || typeof rawData !== 'object') return;
 
   hrmData.value.push(rawData);
+
   const newActivity = createActivityTemplate();
   newActivity.hrmfile = hrmfile;
   newActivity.name = rawData.workout_name || '';
@@ -339,7 +340,9 @@ const appendHrmDataToActivities = async (hrmfile: string, rawData: any) => {
   newActivity.training_load = rawData.training_load_peak || 0;
   newActivity.workout_feel = rawData.workout_feel || 0;
   newActivity.workout_rpe = rawData.workout_rpe || 0;
-  newActivity.offset = rawData.tzoffset || 0;
+  newActivity.timezone = rawData.timezone || '';
+
+  console.log('Appending new activity:', newActivity);
 
   const garminSportName = (rawData.sport || '').toLowerCase();
   const garminSubsportName = (rawData.sub_sport || '').toLowerCase();

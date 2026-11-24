@@ -36,14 +36,36 @@ const props = defineProps({
   sportColours: { type: Object, default: () => ({}) }
 })
 
-// Helper: Get 'MMM DD' of the Monday of the week
-const getWeekLabel = (date: Date) => {
-  const d = new Date(date);
-  const day = d.getDay(); // 0 is Sunday, 1 is Monday...
-  // Subtract the current day number to get back to the most recent Sunday
-  const diff = d.getDate() - day; 
-  const sunday = new Date(d.setDate(diff));
-  return sunday.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+// Format activity date to ISO string in the activity's timezone
+const formatActivityDateToISO = (activity: any) => {
+  if (!activity?.date) return ''
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: activity.timezone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date(activity.date))
+
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
+    return `${values.year}-${values.month}-${values.day}`
+  } catch {
+    return new Date(activity.date).toISOString().split('T')[0]
+  }
+}
+
+// Helper: Get 'MMM DD' of the Sunday at the start of the activity week.
+// Construct from the timezone-normalized date to avoid local-DST shifts.
+const getWeekLabel = (dateISO: string) => {
+  const d = new Date(`${dateISO}T12:00:00Z`)
+  const day = d.getUTCDay()
+  d.setUTCDate(d.getUTCDate() - day)
+  return d.toLocaleDateString('en-CA', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric'
+  })
 }
 
 const chartData = computed(() => {
@@ -52,8 +74,10 @@ const chartData = computed(() => {
   
   // 1. Filter: Only activities belonging to the visible month
   const monthlyActivities = props.activities.filter((act: any) => {
-    const d = new Date(act.date);
-    return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+    const dateISO = formatActivityDateToISO(act)
+    if (!dateISO) return false
+    const [year, month] = dateISO.split('-').map(Number)
+    return month - 1 === currentMonth && year === currentYear
   });
 
   const weeklyData: Record<string, Record<number, number>> = {};
@@ -61,7 +85,8 @@ const chartData = computed(() => {
 
   // 2. Group by Week (Monday start) and Sport ID
   monthlyActivities.forEach((act: any) => {
-    const label = getWeekLabel(new Date(act.date));
+    const dateISO = formatActivityDateToISO(act);
+    const label = getWeekLabel(dateISO);
     const sportId = act.sport;
     const hours = (act.duration || 0) / 3600;
 

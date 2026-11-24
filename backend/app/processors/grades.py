@@ -1,37 +1,6 @@
 import math
 from datetime import datetime
 from ..models import Climb
-
-# def compute_grades(records):
-#     prev = None
-
-#     for r in records:
-#         if prev and all([
-#             prev.position_lat, prev.position_long,
-#             r.position_lat, r.position_long,
-#             prev.enhanced_altitude, r.enhanced_altitude
-#         ]):
-#             dist = haversine(
-#                 prev.position_lat, prev.position_long,
-#                 r.position_lat, r.position_long
-#             )
-
-#             if dist > 0:
-#                 r.grade = ((r.enhanced_altitude - prev.enhanced_altitude) / dist) * 100
-#                 r.grade_bucket = grade_bucket(r.grade)
-
-#         prev = r
-        
-
-# def smooth_grades(records, window=5):
-#     for i in range(len(records)):
-#         vals = [
-#             records[j].grade
-#             for j in range(max(0, i-window), min(len(records), i+window+1))
-#             if records[j].grade is not None
-#         ]
-
-#         records[i].grade_smooth = sum(vals)/len(vals) if vals else None
             
 def grade_stats(track):
     if isinstance(track, dict): 
@@ -70,6 +39,31 @@ def compute_and_smooth_grades(records, window_meters=20):
     if n < 2:
         return
 
+    # Parser-level fallback: some old TCX files omit DistanceMeters. Reconstruct
+    # these values from coordinates so all downstream grade calculations are numeric.
+    cumulative_distance = 0.0
+    previous_record = None
+    for record in records:
+        if record.distance is not None:
+            cumulative_distance = float(record.distance)
+        elif previous_record is not None:
+            if (record.position_lat is not None and record.position_long is not None
+                    and previous_record.position_lat is not None
+                    and previous_record.position_long is not None):
+                segment_distance = haversine(
+                    previous_record.position_lat,
+                    previous_record.position_long,
+                    record.position_lat,
+                    record.position_long,
+                )
+                cumulative_distance += segment_distance
+            record.distance = cumulative_distance
+        else:
+            record.distance = 0.0
+            cumulative_distance = 0.0
+
+        previous_record = record
+
     # 1. Compute raw point-to-point metrics
     for i in range(1, n):
         prev, curr = records[i-1], records[i]
@@ -88,22 +82,39 @@ def compute_and_smooth_grades(records, window_meters=20):
         if curr.distance is None or curr.enhanced_altitude is None:
             continue
 
-        # Look forward until we span the physical window distance threshold
+        # Older TCX files may omit DistanceMeters or altitude on individual
+        # trackpoints. Find the next usable record instead of subtracting None.
         j = i
-        while j < n - 1 and (records[j].distance - curr.distance) < window_meters:
+        fallback_j = None
+        while j < n - 1:
             j += 1
+            target = records[j]
+            if target.distance is None or target.enhanced_altitude is None:
+                continue
 
-        delta_dist = records[j].distance - curr.distance
-        delta_alt = records[j].enhanced_altitude - curr.enhanced_altitude
+            delta_dist = target.distance - curr.distance
+            if delta_dist >= window_meters:
+                break
 
-        if delta_dist > 1.5:  # Guard against mathematical division anomalies during stops
-            curr.grade_smooth = max(-30.0, min(35.0, (delta_alt / delta_dist) * 100))
+            fallback_j = j
+        else:
+            j = fallback_j if fallback_j is not None else i
+
+        target = records[j]
+        if target.distance is not None and target.enhanced_altitude is not None:
+            delta_dist = target.distance - curr.distance
+            delta_alt = target.enhanced_altitude - curr.enhanced_altitude
+
+            if delta_dist > 1.5:
+                curr.grade_smooth = max(-30.0, min(35.0, (delta_alt / delta_dist) * 100))
+            else:
+                curr.grade_smooth = curr.grade if curr.grade is not None else 0.0
         else:
             curr.grade_smooth = curr.grade if curr.grade is not None else 0.0
 
 
-# --- Climb Identification and Strava Categorization Routine ---
-def determine_strava_category(length_m, avg_grade_pct):
+# --- Climb Identification and Categorization Routine ---
+def determine_climb_category(length_m, avg_grade_pct):
     if length_m < 500 or avg_grade_pct < 3.0:
         return "Uncategorized"
     
@@ -154,10 +165,18 @@ def extract_activity_climbs(activity, termination_buffer_m=50):
             if flat_distance_accumulator >= termination_buffer_m or i == n - 1:
                 # Wind back index to strip trailing flat/descent noise out of the segment calculations
                 end_idx = i
-                while end_idx > climb_start_idx and (track[i].distance - track[end_idx].distance) < flat_distance_accumulator:
-                    if track[end_idx].grade_smooth is not None and track[end_idx].grade_smooth >= 1.5:
+                while end_idx > climb_start_idx:
+                    end_distance = track[end_idx].distance
+                    start_distance = track[i].distance
+                    if end_distance is None or start_distance is None:
+                        end_idx -= 1
+                        continue
+                    if (start_distance - end_distance) < flat_distance_accumulator:
+                        if track[end_idx].grade_smooth is not None and track[end_idx].grade_smooth >= 1.5:
+                            break
+                        end_idx -= 1
+                    else:
                         break
-                    end_idx -= 1
 
                 start_rec, end_rec = track[climb_start_idx], track[end_idx]
                 total_dist = end_rec.distance - start_rec.distance
@@ -170,7 +189,7 @@ def extract_activity_climbs(activity, termination_buffer_m=50):
                     
                     # Capture maximum grade of the climb accurately using your smoothed data
                     max_grade = max((r.grade_smooth for r in climb_records if r.grade_smooth is not None), default=0.0)
-                    category = determine_strava_category(total_dist, avg_grade)
+                    category = determine_climb_category(total_dist, avg_grade)
 
                     activity.climbs.append(Climb(
                         start_index=climb_start_idx,

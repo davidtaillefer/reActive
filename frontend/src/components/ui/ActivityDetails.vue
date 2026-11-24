@@ -13,7 +13,10 @@
         <!-- Sport Name & Date -->
         <BCol cols="auto" class="text-lg-start mb-2 mb-lg-0">
           <div class="sport-name">{{ sportName }} - {{ activity.name }}</div>
-          <div class="date-text">{{ formattedDate }}</div>
+          <div class="date-text">
+            <span>{{ formattedDate }}</span>
+            <span v-if="activity.timezone" class="timezone-text">{{ activity.timezone }}</span>
+          </div>
         </BCol>
 
         <!-- Distance -->
@@ -52,10 +55,17 @@
           <div class="label">Workout Feel</div>
         </BCol>
 
-        
+        <!-- Equipment and Recording Device -->
+        <BCol cols="auto" class="ms-auto d-flex align-items-center gap-2">
+          <img v-if="equipmentThumbnailUrl" :src="equipmentThumbnailUrl"
+            :alt="equipment?.name || 'Activity equipment'" class="equipment-thumbnail" />
+          <img v-if="deviceImageUrl" :src="deviceImageUrl" :alt="activity.device || 'Activity device'"
+            class="device-thumbnail" @error="onDeviceImageError" />
+          <span v-if="activity.device" class="device-name">{{ activity.device }}</span>
+        </BCol>
 
         <!-- Edit Button -->
-        <BCol cols="auto" class="ms-auto d-flex align-items-center gap-2">
+        <BCol cols="auto" class="d-flex align-items-center gap-2">
           <router-link :to="`/activity/${activity.id}/edit`">
             <BButton variant="primary">Edit</BButton>
           </router-link>
@@ -67,8 +77,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { BCard, BCardBody, BRow, BCol, BButton } from 'bootstrap-vue-next'
+import { getEquipmentById } from '@/api/equipment'
 
 const props = defineProps({
   activity: { type: Object, required: true },
@@ -76,12 +87,50 @@ const props = defineProps({
   sportName: { type: String, default: '' }
 })
 
+const equipment = ref(null)
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL
+
+watch(() => props.activity?.equipment, async (equipmentId) => {
+  equipment.value = null
+  if (equipmentId === null || equipmentId === undefined || equipmentId === '') return
+
+  try {
+    equipment.value = await getEquipmentById(equipmentId)
+  } catch (error) {
+    console.error('Failed to load activity equipment:', error)
+  }
+}, { immediate: true })
+
+const equipmentThumbnailUrl = computed(() =>
+  equipment.value?.photo
+    ? `${apiBaseUrl}/images/equipment/thumbs/${equipment.value.photo}`
+    : ''
+)
+
 const formattedDate = computed(() => {
   if (props.activity.date) {
-    return new Date(props.activity.date).toLocaleString()
+    return new Date(props.activity.date).toLocaleString("en-CA", { timeZone: props.activity.timezone || "UTC" } )
   }
   return ''
 })
+
+const deviceImageUrl = computed(() => {
+  const device = String(props.activity.device || '').toLowerCase()
+  if (device.includes('fitbit')) return '/devices/fitbit.svg'
+  if (device.includes('rouvy')) return '/devices/rouvy.svg'
+  if (device.includes('zwift')) return '/devices/zwift.svg'
+  if (device.includes('965')) return '/devices/forerunner965.png'
+  if (device.includes('305')) return '/devices/forerunner-305.png'
+  if (device.includes('500')) return '/devices/edge-500.png'
+  if (device.includes('530')) return '/devices/edge-530.png'
+  if (device.includes('5s')) return '/devices/fenix-5s.png'
+  if (device.includes('garmin')) return '/devices/garmin.svg'
+  return props.activity.device ? '/devices/device.svg' : ''
+})
+
+const onDeviceImageError = (event) => {
+  event.currentTarget.src = '/devices/device.svg'
+}
 
 const formattedDistance = computed(() => {
   if (props.activity.distance && props.activity.distance > 0) {
@@ -113,6 +162,27 @@ const formattedDuration = computed(() => {
 
 .date-text {
   font-size: 0.9rem;
+  color: #555;
+}
+
+.timezone-text {
+  font-size: 0.8rem;
+  color: #888;
+  display: block;
+}
+
+.equipment-thumbnail,
+.device-thumbnail {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f4f6f8;
+}
+
+.device-name {
+  max-width: 180px;
+  font-size: 0.85rem;
   color: #555;
 }
 

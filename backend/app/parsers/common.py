@@ -1,11 +1,11 @@
-from typing import Optional, List, Dict
-from datetime import datetime, timedelta
-from collections import deque
-import math
-import xmltodict
+from typing import Optional #, List, Dict
+from datetime import timedelta
+# from collections import deque
+# import math
+# import xmltodict
 
-from ..models import Record, Lap, Session, Activity, Length, Set
-from ..utils import get_timezone, to_local_iso, to_utc_iso, ensure_datetime, is_valid_number, semicircle_to_degrees
+from ..models import Record, Lap, Session, Length, Set
+from ..utils import ensure_datetime, is_valid_number, semicircle_to_degrees
 
 def parse_session(msg) -> Optional[Session]:
     try:

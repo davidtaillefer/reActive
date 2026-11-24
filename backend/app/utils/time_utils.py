@@ -9,13 +9,13 @@ def get_timezone(lat, lon):
     Returns tz string like 'Europe/London'
     """
     if lat is None or lon is None:
-        return "UTC"
+        return "America/Toronto"
 
     try:
         tz = tf.timezone_at(lat=lat, lng=lon)
-        return tz or "UTC"
+        return tz or "America/Toronto"
     except:
-        return "UTC"
+        return "America/Toronto"
 
 
 def to_local_iso(utc_dt, tz_name):

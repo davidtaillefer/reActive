@@ -138,11 +138,11 @@ const fetchActivities = async (start, end) => {
     // ✅ Build data FIRST (no partial updates)
     const newActivities = allActivities.map(a => ({
       ...a,
-      normalizedDate: formatToISO(a.date)
+      normalizedDate: formatActivityDateToISO(a)
     }))
 
     const newEvents = allActivities.map((a) => {
-      const cleanDate = formatToISO(a.date)
+      const cleanDate = formatActivityDateToISO(a)
       const iconName = sportIcons.value[a.sport] || ''
       const iconUrl = iconName ? `/icons/${iconName}` : ''
 
@@ -314,8 +314,27 @@ const toLocalDateString = (date: Date) => {
 const formatToISO = (dateStr: string) => {
   if (!dateStr) return '';
   const d = new Date(dateStr);
-  // Returns 'YYYY-MM-DD'
+  // Health records and non-activity dates remain UTC/date-only safe here.
   return d.toISOString().split('T')[0];
+};
+
+const formatActivityDateToISO = (activity: any) => {
+  if (!activity?.date) return '';
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: activity.timezone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date(activity.date));
+
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
+  } catch (error) {
+    console.warn('Invalid activity timezone, falling back to UTC:', activity.timezone, error);
+    return new Date(activity.date).toISOString().split('T')[0];
+  }
 };
 
 // Render health records into the calendar DOM after they are loaded.

@@ -150,6 +150,34 @@ def parse_tcx(file_path) -> Activity:
 
             prev_point = point
 
+    # Older TCX files sometimes omit DistanceMeters on one or more trackpoints.
+    # Populate those gaps before grade/climb processors consume the track.
+    import math
+
+    cumulative_distance = 0.0
+    previous_record = None
+    for record in records:
+        if record.distance is not None:
+            cumulative_distance = record.distance
+        else:
+            if (
+                previous_record is not None
+                and record.position_lat is not None
+                and record.position_long is not None
+                and previous_record.position_lat is not None
+                and previous_record.position_long is not None
+            ):
+                phi1 = math.radians(previous_record.position_lat)
+                phi2 = math.radians(record.position_lat)
+                dphi = phi2 - phi1
+                dlambda = math.radians(record.position_long - previous_record.position_long)
+                a = (math.sin(dphi / 2) ** 2
+                     + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2)
+                cumulative_distance += 6371000 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+            record.distance = cumulative_distance
+
+        previous_record = record
+
     avg_hr = sum(hr_values) / len(hr_values) if hr_values else None
     max_hr_observed = max(hr_values) if hr_values else None
     
@@ -157,7 +185,7 @@ def parse_tcx(file_path) -> Activity:
         first_point["position_lat"],
         first_point["position_long"]
     )
-    local_ts = to_local_iso(ts, tz_name)
+    # local_ts = to_local_iso(ts, tz_name)
 
 
     zones = {

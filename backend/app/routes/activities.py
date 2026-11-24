@@ -80,9 +80,6 @@ def activities():
         data = (user_id, sport, sport, startdate, enddate)
         cursor.execute(sql, data)
         activities = cursor.fetchall()
-        print(f"[activities] user_id={user_id} fetched {len(activities)} activities (sport={sport} start={startdate} end={enddate})")
-        for activity in activities:  
-            activity['date'] = activity['date'] + timedelta(hours=activity['tzoffset'])
         res = jsonify(activities)
         res.status_code = 200
 
@@ -138,7 +135,7 @@ def recentactivities(number):
         activities = cursor.fetchall()
         print(f"[activities] recent user_id={user_id} count={len(activities)}")
         for activity in activities: 
-            activity['date'] = activity['date'] + timedelta(hours=activity['tzoffset'])
+            activity['date'] = activity['date']
         res = jsonify(activities)
         res.status_code = 200
 
@@ -204,9 +201,7 @@ def createactivity():
         workout_rpe = newrecord['workout_rpe']
         ate = newrecord['ate']
         ante = newrecord['ante']
-        tzoffset = newrecord['offset']
-        if tzoffset == '':
-            tzoffset = 0
+        timezone = newrecord['timezone']
             
         print(f"Received new activity: Sport={sport}, Date={nd}, Duration={duration}, Training Load={training_load}")
     
@@ -214,8 +209,8 @@ def createactivity():
         print("Inserting new activity into database...")
         user_id = get_user_uuid()
         print(f"User ID for new activity: {user_id}")
-        sqlQuery = "INSERT INTO activities(user_id, sport, subsport, date, duration, intensity, distance, avgspeed, latitude, longitude, hrmfile, equipment, heartrate, comments, ascent, calories, avgcadence, avgpower, device, name, training_load, workout_feel, workout_rpe, ate, ante, tzoffset) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-        data = (user_id, sport, subsport, nd, duration, intensity, distance, avgspeed, latitude, longitude, hrmfile, equipment, heartrate, comments, ascent, calories, avgcadence, avgpower, device, name, training_load, workout_feel, workout_rpe, ate, ante, tzoffset)
+        sqlQuery = "INSERT INTO activities(user_id, sport, subsport, date, duration, intensity, distance, avgspeed, latitude, longitude, hrmfile, equipment, heartrate, comments, ascent, calories, avgcadence, avgpower, device, name, training_load, workout_feel, workout_rpe, ate, ante, timezone) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        data = (user_id, sport, subsport, nd, duration, intensity, distance, avgspeed, latitude, longitude, hrmfile, equipment, heartrate, comments, ascent, calories, avgcadence, avgpower, device, name, training_load, workout_feel, workout_rpe, ate, ante, timezone)
         conn = exdb.connect()
         cursor = exdb.get_db().cursor()
         cursor.execute(sqlQuery, data)
@@ -295,17 +290,16 @@ def updateactivity(id):
         workout_rpe = newrecord['workout_rpe']
         ate = newrecord['ate']
         ante = newrecord['ante']
-        tzoffset = newrecord['offset']
-        if tzoffset == '':
-            tzoffset = 0
+        timezone = newrecord['timezone']
+
         hrmfile = newrecord['hrmfile']
         secondhrmfile = newrecord['secondhrmfile']
 
         # update activity record in database (ensure user owns record)
         user_id = get_user_uuid()
-        sqlQuery = "UPDATE activities SET name = %s, date = %s, sport = %s, subsport = %s, duration = %s, intensity = %s, distance = %s, avgspeed = %s, latitude = %s, longitude = %s, equipment = %s, heartrate = %s, comments = %s, ascent = %s, calories = %s, avgcadence = %s, avgpower = %s, device = %s, training_load = %s, workout_feel = %s, workout_rpe = %s, ate = %s, ante = %s, tzoffset = %s, hrmfile = %s, secondhrmfile = %s WHERE id = %s AND user_id = %s"
+        sqlQuery = "UPDATE activities SET name = %s, date = %s, sport = %s, subsport = %s, duration = %s, intensity = %s, distance = %s, avgspeed = %s, latitude = %s, longitude = %s, equipment = %s, heartrate = %s, comments = %s, ascent = %s, calories = %s, avgcadence = %s, avgpower = %s, device = %s, training_load = %s, workout_feel = %s, workout_rpe = %s, ate = %s, ante = %s, timezone = %s, hrmfile = %s, secondhrmfile = %s WHERE id = %s AND user_id = %s"
         # 
-        data = (name, nd, sport, subsport, duration, intensity, distance, avgspeed, latitude, longitude, equipment, heartrate, comments, ascent, calories, avgcadence, avgpower, device, training_load, workout_feel, workout_rpe, ate, ante, tzoffset, hrmfile, secondhrmfile, id, user_id)
+        data = (name, nd, sport, subsport, duration, intensity, distance, avgspeed, latitude, longitude, equipment, heartrate, comments, ascent, calories, avgcadence, avgpower, device, training_load, workout_feel, workout_rpe, ate, ante, timezone, hrmfile, secondhrmfile, id, user_id)
         #  
         conn = exdb.connect()
         cursor = conn.cursor()

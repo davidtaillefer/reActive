@@ -85,7 +85,12 @@
             <!-- HRM File -->
             <BCol cols="auto" class="mb-2 mb-lg-0">
               <div class="label">HRM File:</div>
-              <div class="value">{{ activity.hrmfile || '-' }}</div>
+              <div class="value">
+                <a v-if="activity.hrmfile" :href="hrmApiUrl" target="_blank" rel="noopener noreferrer">
+                  {{ activity.hrmfile }}
+                </a>
+                <span v-else>-</span>
+              </div>
             </BCol>
           </BCardBody>
         </BCard>
@@ -143,6 +148,9 @@ const climbs = computed(() => {
 })
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL
+const hrmApiUrl = computed(() => activity.value.hrmfile
+  ? `${apiBaseUrl}hrm/${encodeURIComponent(activity.value.hrmfile)}`
+  : '')
 
 // Hover sync state (parent-managed)
 const hoveredPoint = ref(null)
