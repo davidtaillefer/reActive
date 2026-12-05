@@ -107,6 +107,7 @@ class Climb:
     max_grade_pct: float
     climb_score: float
     category: str
+    kind: str = "climb"
 
 @dataclass
 class Activity:

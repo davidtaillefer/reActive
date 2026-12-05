@@ -127,7 +127,7 @@ def determine_climb_category(length_m, avg_grade_pct):
     return "Uncategorized"
 
 
-def extract_activity_climbs(activity, termination_buffer_m=50):
+def extract_activity_climbs(activity, termination_buffer_m=50, segment_mode="climb"):
     """
     Scans the track array inside an Activity object, isolates sustained climbs,
     and updates the activity object with fully calculated Climb dataclasses.
@@ -135,6 +135,12 @@ def extract_activity_climbs(activity, termination_buffer_m=50):
     track = activity.track
     n = len(track)
     if n < 2:
+        return
+
+    if segment_mode == "both":
+        extract_activity_climbs(activity, termination_buffer_m, "climb")
+        extract_activity_climbs(activity, termination_buffer_m, "descent")
+        activity.climbs.sort(key=lambda segment: segment.start_index)
         return
 
     in_climb = False
@@ -148,66 +154,131 @@ def extract_activity_climbs(activity, termination_buffer_m=50):
 
         dist_delta = curr.distance - prev.distance
 
-        if not in_climb:
-            # Trigger: Sustained kick starting above 3.5%
-            if curr.grade_smooth >= 3.5:
-                in_climb = True
-                climb_start_idx = i
-                flat_distance_accumulator = 0.0
-        else:
-            # Accumulate flat/descending segments inside the active climb tracking loop
-            if curr.grade_smooth < 1.5:
-                flat_distance_accumulator += dist_delta
+        if segment_mode == "climb":
+            if not in_climb:
+                # Trigger: Sustained kick starting above 3.5%
+                if curr.grade_smooth >= 3.5:
+                    in_climb = True
+                    climb_start_idx = i
+                    flat_distance_accumulator = 0.0
             else:
-                flat_distance_accumulator = 0.0
+                # Accumulate flat/descending segments inside the active climb tracking loop
+                if curr.grade_smooth < 1.5:
+                    flat_distance_accumulator += dist_delta
+                else:
+                    flat_distance_accumulator = 0.0
 
-            # Termination sequence check
-            if flat_distance_accumulator >= termination_buffer_m or i == n - 1:
-                # Wind back index to strip trailing flat/descent noise out of the segment calculations
-                end_idx = i
-                while end_idx > climb_start_idx:
-                    end_distance = track[end_idx].distance
-                    start_distance = track[i].distance
-                    if end_distance is None or start_distance is None:
-                        end_idx -= 1
-                        continue
-                    if (start_distance - end_distance) < flat_distance_accumulator:
-                        if track[end_idx].grade_smooth is not None and track[end_idx].grade_smooth >= 1.5:
+                # Termination sequence check
+                if flat_distance_accumulator >= termination_buffer_m or i == n - 1:
+                    # Wind back index to strip trailing flat/descent noise out of the segment calculations
+                    end_idx = i
+                    while end_idx > climb_start_idx:
+                        end_distance = track[end_idx].distance
+                        start_distance = track[i].distance
+                        if end_distance is None or start_distance is None:
+                            end_idx -= 1
+                            continue
+                        if (start_distance - end_distance) < flat_distance_accumulator:
+                            if track[end_idx].grade_smooth is not None and track[end_idx].grade_smooth >= 1.5:
+                                break
+                            end_idx -= 1
+                        else:
                             break
-                        end_idx -= 1
-                    else:
-                        break
 
-                start_rec, end_rec = track[climb_start_idx], track[end_idx]
-                total_dist = end_rec.distance - start_rec.distance
-                total_gain = end_rec.enhanced_altitude - start_rec.enhanced_altitude
-                avg_grade = (total_gain / total_dist) * 100 if total_dist > 0 else 0.0
+                    start_rec, end_rec = track[climb_start_idx], track[end_idx]
+                    total_dist = end_rec.distance - start_rec.distance
+                    total_gain = end_rec.enhanced_altitude - start_rec.enhanced_altitude
+                    avg_grade = (total_gain / total_dist) * 100 if total_dist > 0 else 0.0
 
-                # Check if it satisfies standard definitions (500m length baseline)
-                if total_dist >= 500.0 and total_gain >= 15.0:
-                    climb_records = track[climb_start_idx:end_idx + 1]
-                    
-                    # Capture maximum grade of the climb accurately using your smoothed data
-                    max_grade = max((r.grade_smooth for r in climb_records if r.grade_smooth is not None), default=0.0)
-                    category = determine_climb_category(total_dist, avg_grade)
+                    # Check if it satisfies standard definitions (500m length baseline)
+                    if total_dist >= 500.0 and total_gain >= 15.0:
+                        climb_records = track[climb_start_idx:end_idx + 1]
+                        
+                        # Capture maximum grade of the climb accurately using your smoothed data
+                        max_grade = max((r.grade_smooth for r in climb_records if r.grade_smooth is not None), default=0.0)
+                        category = determine_climb_category(total_dist, avg_grade)
 
-                    activity.climbs.append(Climb(
-                        start_index=climb_start_idx,
-                        end_index=end_idx,
-                        start_timestamp=start_rec.timestamp,
-                        end_timestamp=end_rec.timestamp,
-                        distance_m=round(total_dist, 1),
-                        elevation_gain_m=round(total_gain, 1),
-                        avg_grade_pct=round(avg_grade, 2),
-                        max_grade_pct=round(max_grade, 1),
-                        climb_score=round(total_dist * avg_grade, 1),
-                        category=category
-                    ))
+                        activity.climbs.append(Climb(
+                            start_index=climb_start_idx,
+                            end_index=end_idx,
+                            start_timestamp=start_rec.timestamp,
+                            end_timestamp=end_rec.timestamp,
+                            distance_m=round(total_dist, 1),
+                            elevation_gain_m=round(total_gain, 1),
+                            avg_grade_pct=round(avg_grade, 2),
+                            max_grade_pct=round(max_grade, 1),
+                            climb_score=round(total_dist * avg_grade, 1),
+                            category=category,
+                            kind="climb"
+                        ))
 
-                # Reset status flags
-                in_climb = False
-                climb_start_idx = None
-                flat_distance_accumulator = 0.0
+                    # Reset status flags
+                    in_climb = False
+                    climb_start_idx = None
+                    flat_distance_accumulator = 0.0
+
+        elif segment_mode == "descent":
+            if not in_climb:
+                # Trigger: Sustained descent below -3.5%
+                if curr.grade_smooth <= -3.5:
+                    in_climb = True
+                    climb_start_idx = i
+                    flat_distance_accumulator = 0.0
+            else:
+                # Accumulate flat/ascending segments inside the active descent tracking loop
+                if curr.grade_smooth > -1.5:
+                    flat_distance_accumulator += dist_delta
+                else:
+                    flat_distance_accumulator = 0.0
+
+                # Termination sequence check
+                if flat_distance_accumulator >= termination_buffer_m or i == n - 1:
+                    # Wind back index to strip trailing flat/ascend noise out of the segment calculations
+                    end_idx = i
+                    while end_idx > climb_start_idx:
+                        end_distance = track[end_idx].distance
+                        start_distance = track[i].distance
+                        if end_distance is None or start_distance is None:
+                            end_idx -= 1
+                            continue
+                        if (start_distance - end_distance) < flat_distance_accumulator:
+                            if track[end_idx].grade_smooth is not None and track[end_idx].grade_smooth <= -1.5:
+                                break
+                            end_idx -= 1
+                        else:
+                            break
+
+                    start_rec, end_rec = track[climb_start_idx], track[end_idx]
+                    total_dist = end_rec.distance - start_rec.distance
+                    total_gain = end_rec.enhanced_altitude - start_rec.enhanced_altitude
+                    avg_grade = (total_gain / total_dist) * 100 if total_dist > 0 else 0.0
+
+                    # Check if it satisfies standard definitions (500m length baseline)
+                    if total_dist >= 500.0 and total_gain <= -15.0:
+                        climb_records = track[climb_start_idx:end_idx + 1]
+                        
+                        # Capture minimum grade of the descent accurately using your smoothed data
+                        min_grade = min((r.grade_smooth for r in climb_records if r.grade_smooth is not None), default=0.0)
+                        category = "Descent"
+
+                        activity.climbs.append(Climb(
+                            start_index=climb_start_idx,
+                            end_index=end_idx,
+                            start_timestamp=start_rec.timestamp,
+                            end_timestamp=end_rec.timestamp,
+                            distance_m=round(total_dist, 1),
+                            elevation_gain_m=round(abs(total_gain), 1),
+                            avg_grade_pct=round(avg_grade, 2),
+                            max_grade_pct=round(min_grade, 1),
+                            climb_score=round(total_dist * abs(avg_grade), 1),
+                            category=category,
+                            kind="descent"
+                        ))
+
+                    # Reset status flags
+                    in_climb = False
+                    climb_start_idx = None
+                    flat_distance_accumulator = 0.0
 
     # Sync summary global activity fields
     all_grades = [r.grade_smooth for r in track if r.grade_smooth is not None]

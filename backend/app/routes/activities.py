@@ -261,8 +261,10 @@ def updateactivity(id):
         #d = dateutil.parser.parse(newrecord['date'])
         nd = d.strftime(new_format)
 
-        sport = newrecord['sport']
-        subsport = newrecord['subsport']
+        sport = newrecord.get('sport')
+        subsport = newrecord.get('subsport')
+        if subsport in ('', None):
+            subsport = None
         duration = newrecord['duration']
         intensity = newrecord['intensity']
         distance = newrecord['distance']
@@ -273,8 +275,8 @@ def updateactivity(id):
         longitude = newrecord['longitude']
         if longitude == '':
             longitude = None
-        equipment = newrecord['equipment']
-        if equipment == '':
+        equipment = newrecord.get('equipment')
+        if equipment in ('', None):
             equipment = None
         heartrate = newrecord['heartrate']
         if heartrate == '':
@@ -284,16 +286,20 @@ def updateactivity(id):
         calories = newrecord['calories']
         avgcadence = newrecord['avgcadence']
         avgpower = newrecord['avgpower']
-        device = newrecord['device']
+        device = newrecord.get('device')
+        if device in ('', None):
+            device = None
         training_load = newrecord['training_load']
         workout_feel = newrecord['workout_feel']
         workout_rpe = newrecord['workout_rpe']
         ate = newrecord['ate']
         ante = newrecord['ante']
-        timezone = newrecord['timezone']
+        timezone = newrecord.get('timezone')
+        if timezone in ('', None):
+            timezone = None
 
-        hrmfile = newrecord['hrmfile']
-        secondhrmfile = newrecord['secondhrmfile']
+        hrmfile = newrecord.get('hrmfile') or None
+        secondhrmfile = newrecord.get('secondhrmfile') or None
 
         # update activity record in database (ensure user owns record)
         user_id = get_user_uuid()

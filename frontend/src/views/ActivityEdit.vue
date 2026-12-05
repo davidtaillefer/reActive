@@ -19,13 +19,12 @@
           </BCol>
           <BCol cols="12" md="4">
             <BFormGroup label="Date">
-              <BFormInput v-model="form.date" type="datetime-local" />
+              <BFormInput v-model="form.date" type="datetime-local" step="1" />
             </BFormGroup>
           </BCol>
           <BCol cols="12" md="2">
-            <!-- Ensure lowercase 'tzoffset' -->
-            <BFormGroup label="TZ Offset">
-              <BFormInput v-model.number="form.offset" type="number" step="0.5" />
+            <BFormGroup label="Timezone">
+              <BFormInput v-model="form.timezone" placeholder="America/Toronto" />
             </BFormGroup>
           </BCol>
         </BRow>
@@ -165,6 +164,7 @@ const apiBaseUrl = import.meta.env.VITE_API_BASE_URL;
 
 const form = ref<any>(null);
 const isSaving = ref(false);
+const isInitializing = ref(true);
 
 const sportOptions = ref([]);
 const subsportOptions = ref([]);
@@ -188,7 +188,7 @@ const updateCascadingOptions = async (sportId: number) => {
     const eqData = await eqRes.json();
 
     subsportOptions.value = ssData.map((ss: any) => ({ value: ss.id, text: ss.name }));
-    equipmentOptions.value = eqData.map((e: any) => ({ value: e.id, text: e.name }));
+    equipmentOptions.value = eqData.map((e: any) => ({ value: e.idk, text: e.name }));
   } catch (err) {
     console.error('Error fetching cascading options:', err);
   }
@@ -207,34 +207,104 @@ const fetchData = async () => {
 
     // Normalize date for input
     if (data.date) {
-      const d = new Date(data.date);
-      data.date = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: data.timezone || 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+      }).formatToParts(new Date(data.date))
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
+      data.date = `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}:${values.second}`
     }
 
-    form.value = data;
+    form.value = {
+      ...data,
+      sport: data.sport == null ? null : Number(data.sport),
+      subsport: data.subsport == null ? null : Number(data.subsport),
+      equipment: data.equipment == null ? null : Number(data.equipment),
+      device: data.device ?? '',
+    };
 
     // 3. Initial load of Subsport/Equipment based on current activity sport
     if (data.sport) {
       await updateCascadingOptions(data.sport);
     }
+    isInitializing.value = false;
   } catch (err) {
     console.error('Fetch error:', err);
   }
 };
 
+let previousSportId: number | null = null;
+
 watch(() => form.value?.sport, (newSportId) => {
-  if (newSportId) {
-    // Reset selections if the sport changes
+  const normalizedSportId = newSportId == null ? null : Number(newSportId);
+  if (!normalizedSportId) return;
+
+  if (isInitializing.value) {
+    previousSportId = normalizedSportId;
+    return;
+  }
+
+  if (previousSportId !== normalizedSportId) {
+    previousSportId = normalizedSportId;
     form.value.subsport = null;
     form.value.equipment = null;
-    updateCascadingOptions(newSportId);
+    updateCascadingOptions(normalizedSportId);
   }
 });
+
+const localDateTimeToUtcIso = (localDateTime: string, timezone: string) => {
+  if (!localDateTime) return '';
+
+  const [datePart, timePart = '00:00'] = localDateTime.split('T');
+  const [year, month, day] = datePart.split('-').map(Number);
+  const [hour, minute, second = 0] = timePart.split(':').map(Number);
+  const targetUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  let guessUtcMs = targetUtcMs;
+
+  try {
+    for (let i = 0; i < 3; i++) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone || 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+      }).formatToParts(new Date(guessUtcMs));
+
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      const renderedUtcMs = Date.UTC(
+        Number(values.year), Number(values.month) - 1, Number(values.day),
+        Number(values.hour), Number(values.minute), Number(values.second)
+      );
+      const adjustment = targetUtcMs - renderedUtcMs;
+      if (adjustment === 0) break;
+      guessUtcMs += adjustment;
+    }
+  } catch (error) {
+    console.error('Invalid timezone:', timezone, error);
+  }
+
+  return new Date(guessUtcMs).toISOString();
+};
 
 const saveActivity = async () => {
   isSaving.value = true;
   const payload = { ...form.value };
-  if (payload.date) payload.date = new Date(payload.date).toISOString();
+  payload.sport = payload.sport == null || payload.sport === '' ? null : Number(payload.sport);
+  payload.subsport = payload.subsport == null || payload.subsport === '' ? null : Number(payload.subsport);
+  payload.equipment = payload.equipment == null || payload.equipment === '' ? null : Number(payload.equipment);
+  payload.device = payload.device?.trim() || null;
+  payload.timezone = payload.timezone?.trim() || null;
+  if (payload.date) payload.date = localDateTimeToUtcIso(payload.date, payload.timezone);
 
   try {
     const res = await fetch(`${apiBaseUrl}activities/${route.params.id}`, {

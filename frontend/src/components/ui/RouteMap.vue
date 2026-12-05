@@ -204,6 +204,8 @@ const drawClimbHighlights = (trackArray, climbList) => {
   if (!shouldShowClimbMarkers.value && !shouldShowClimbExtent.value) return
 
   climbList.forEach((climb, idx) => {
+    const isDescent = String(climb.kind || '').toLowerCase() === 'descent' || climb.category === 'Descent'
+    const segmentName = isDescent ? 'Descent' : 'Climb'
     const startIndex = Number(climb.start_index ?? 0)
     const endIndex = Number(climb.end_index ?? startIndex)
     const subset = trackArray.slice(Math.max(0, startIndex), Math.min(trackArray.length, endIndex + 1))
@@ -227,7 +229,7 @@ const drawClimbHighlights = (trackArray, climbList) => {
         className: 'climb-highlight-line'
       })
 
-      highlight.bindTooltip(`Climb ${idx + 1}: ${Number(climb.avg_grade_pct ?? 0).toFixed(1)}% avg grade`)
+      highlight.bindTooltip(`${segmentName} ${idx + 1}: ${Number(climb.avg_grade_pct ?? 0).toFixed(1)}% avg grade`)
       addOrQueue(highlight)
     }
 
@@ -241,7 +243,7 @@ const drawClimbHighlights = (trackArray, climbList) => {
     const startMarker = L.marker([startLat, startLon], {
       icon: L.divIcon({
         className: 'climb-start-icon',
-        html: `<div class="climb-start-marker" style="--marker-color:${colour};"><span>⛰</span></div>`,
+        html: `<div class="climb-start-marker" style="--marker-color:${colour};"><span>${isDescent ? '⇘' : '⛰'}</span></div>`,
         iconSize: [24, 24],
         iconAnchor: [12, 12],
       }),
@@ -267,7 +269,7 @@ const drawClimbHighlights = (trackArray, climbList) => {
       // }
     })
 
-    startMarker.bindTooltip(`Climb ${idx + 1} start`)
+    startMarker.bindTooltip(`${segmentName} ${idx + 1} start`)
     addOrQueue(startMarker)
   })
 }
@@ -299,9 +301,13 @@ const drawRoute = () => {
 
     fullTrack = routeTrackSets.flat()
 
-    const climbSource = normalizeClimbs(
-      props.climbs?.length ? props.climbs : (props.activity?.climbs ?? sourceActivities[0]?.climbs ?? [])
-    )
+    const activitySegments = normalizeClimbs(props.activity?.climbs)
+    const hrmSegments = normalizeClimbs(sourceActivities[0]?.climbs)
+    const passedSegments = normalizeClimbs(props.climbs)
+    const segmentSource = passedSegments.length
+      ? passedSegments
+      : (activitySegments.length ? activitySegments : hrmSegments)
+    const climbSource = filterRouteSegments(segmentSource)
 
     const currentActivity = sourceActivities[0]
     detectAvailableMetrics(fullTrack, currentActivity)
@@ -554,6 +560,48 @@ const legendGradientStyle = computed(() => {
 
 const legendMinLabel = computed(() => formatMetric(colourMode.value, metricBounds.value.min))
 const legendMaxLabel = computed(() => formatMetric(colourMode.value, metricBounds.value.max))
+
+const normalizeSegmentName = (value) => String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ')
+const routeSportIds = { 1: 'cycling', 2: 'running', 3: 'skating', 4: 'swimming', 5: 'skiing', 6: 'strength', 7: 'paddling', 8: 'walking' }
+const routeSkiSubsportIds = {
+  17: 'classic', 1: 'classic',
+  18: 'telemark', 2: 'telemark',
+  19: 'skate skiing', 3: 'skate skiing'
+}
+
+const routeSegmentMode = computed(() => {
+  const sportValue = props.activity?.sport
+  const sportKey = String(sportValue ?? '')
+  let sport = normalizeSegmentName(sportValue)
+  sport = routeSportIds[sportValue] || routeSportIds[sportKey] || sport
+  if (['cross country skiing', 'alpine skiing', 'telemark skiing', 'backcountry skiing', 'ski'].includes(sport)) sport = 'skiing'
+
+  const subsportValue = props.activity?.subsport ?? props.activity?.sub_sport
+  const subsportKey = String(subsportValue ?? '')
+  let subsport = normalizeSegmentName(subsportValue)
+  subsport = routeSkiSubsportIds[subsportValue] || routeSkiSubsportIds[subsportKey] || subsport
+  if (['classic', 'classic skiing', 'cross country', 'cross country skiing', 'nordic classic'].includes(subsport)) subsport = 'classic'
+  if (['skate', 'skate ski', 'skate skiing', 'nordic skate'].includes(subsport)) subsport = 'skate skiing'
+  if (['telemark', 'telemark skiing'].includes(subsport)) subsport = 'telemark'
+  if (['alpine', 'alpine skiing', 'downhill', 'downhill skiing'].includes(subsport)) subsport = 'alpine'
+
+  if (sport === 'skiing') {
+    if (['telemark', 'alpine'].includes(subsport)) return 'descent'
+    if (['classic', 'skate skiing', 'skate'].includes(subsport)) return 'climb'
+  }
+  if (['cycling', 'walking'].includes(sport)) return 'climb'
+  return 'none'
+})
+
+const filterRouteSegments = (source) => {
+  const mode = routeSegmentMode.value
+  if (mode === 'none') return []
+
+  return normalizeClimbs(source).filter((segment) => {
+    const kind = normalizeSegmentName(segment.kind || (segment.category === 'Descent' ? 'descent' : 'climb'))
+    return kind === mode
+  })
+}
 
 onMounted(() => {
   nextTick(() => {

@@ -38,7 +38,7 @@ import {
   Legend,
   Filler,
 } from 'chart.js';
-import { buildClimbProfile, formatDistanceLabel, formatGradeValue } from '@/utils/climbUtils';
+import { buildClimbProfile, formatDistanceLabel, formatGradeValue, resolveClimbAnalysisMode, filterClimbSegments } from '@/utils/climbUtils';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler);
 
@@ -52,9 +52,46 @@ const emit = defineEmits(['climb-selected']);
 
 const activeIndex = ref(props.selectedIndex ?? 0);
 
+const normalizeName = (value) => String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+const sportIds = { 1: 'cycling', 2: 'running', 3: 'skating', 4: 'swimming', 5: 'skiing', 6: 'strength', 7: 'paddling', 8: 'walking' };
+const skiSubsportIds = {
+  17: 'classic', 1: 'classic',
+  18: 'telemark', 2: 'telemark',
+  19: 'skate skiing', 3: 'skate skiing'
+};
+
+const analysisMode = computed(() => {
+  const sportValue = props.activity?.sport;
+  let sport = normalizeName(sportValue);
+  sport = sportIds[sportValue] || sportIds[String(sportValue ?? '')] || sport;
+  if (['cross country skiing', 'alpine skiing', 'telemark skiing', 'backcountry skiing', 'ski'].includes(sport)) sport = 'skiing';
+  const rawSubsport = props.activity?.subsport ?? props.activity?.sub_sport;
+  let subsport = normalizeName(rawSubsport);
+  subsport = skiSubsportIds[rawSubsport] || skiSubsportIds[String(rawSubsport ?? '')] || subsport;
+  if (['classic', 'classic skiing', 'cross country', 'cross country skiing', 'nordic classic'].includes(subsport)) subsport = 'classic';
+  if (['skate', 'skate ski', 'skate skiing', 'nordic skate'].includes(subsport)) subsport = 'skate skiing';
+  if (['telemark', 'telemark skiing'].includes(subsport)) subsport = 'telemark';
+  if (['alpine', 'alpine skiing', 'downhill', 'downhill skiing'].includes(subsport)) subsport = 'alpine';
+
+  if (sport === 'skiing') {
+    if (['telemark', 'alpine'].includes(subsport)) return 'descent';
+    if (['classic', 'skate skiing', 'skate'].includes(subsport)) return 'climb';
+  }
+  if (['cycling', 'walking'].includes(sport)) return 'climb';
+  return 'none';
+});
+
 const climbs = computed(() => {
-  const source = props.activity?.climbs ?? props.hrmData?.[0]?.climbs ?? [];
-  return Array.isArray(source) ? source.filter(Boolean) : [];
+  const mode = analysisMode.value;
+  if (mode === 'none') return [];
+
+  const activitySegments = Array.isArray(props.activity?.climbs) ? props.activity.climbs.filter(Boolean) : [];
+  const hrmSegments = Array.isArray(props.hrmData?.[0]?.climbs) ? props.hrmData[0].climbs.filter(Boolean) : [];
+  const source = activitySegments.length ? activitySegments : hrmSegments;
+  return source.filter((segment) => {
+    const kind = normalizeName(segment.kind || (segment.category === 'Descent' ? 'descent' : 'climb'));
+    return kind === mode;
+  });
 });
 
 watch(
@@ -98,14 +135,16 @@ const chartData = computed(() => ({
   datasets: profile.value.datasets,
 }));
 
+const isDescent = computed(() => selectedClimb.value?.kind === 'descent');
+
 const climbNumberLabel = computed(() => {
-  if (!selectedClimb.value) return 'No climb';
-  return `Climb ${activeIndex.value + 1}`;
+  if (!selectedClimb.value) return 'No segment';
+  return `${isDescent.value ? 'Descent' : 'Climb'} ${activeIndex.value + 1}`;
 });
 
 const climbTitle = computed(() => {
-  if (!selectedClimb.value) return 'No climb';
-  return selectedClimb.value.category || 'Climb profile';
+  if (!selectedClimb.value) return 'No segment';
+  return selectedClimb.value.category || (isDescent.value ? 'Descent profile' : 'Climb profile');
 });
 
 const avgGradeLabel = computed(() => {

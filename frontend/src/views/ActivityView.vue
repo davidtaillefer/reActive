@@ -118,6 +118,7 @@ import PowerCard from '@/components/ui/PowerCard.vue'
 import ActivityLapsTable from '@/components/ui/ActivityLapsTable.vue'
 import ActivitySetsTable from '@/components/ui/ActivitySetsTable.vue'
 import ClimbProfileCard from '@/components/ui/ClimbProfileCard.vue'
+import { resolveClimbAnalysisMode, filterClimbSegments } from '@/utils/climbUtils'
 
 
 const route = useRoute()
@@ -142,9 +143,24 @@ const normalizeClimbs = (source) => {
   }
   return []
 }
+const normalizeSportName = (value) => String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ')
+const SPORT_IDS = { 1: 'cycling', 2: 'running', 3: 'skating', 4: 'swimming', 5: 'skiing', 6: 'strength', 7: 'paddling', 8: 'walking' }
+const SKI_SUBSPORT_IDS = {
+  17: 'classic', 1: 'classic',
+  18: 'telemark', 2: 'telemark',
+  19: 'skate skiing', 3: 'skate skiing'
+}
+
+const climbAnalysisMode = computed(() => resolveClimbAnalysisMode(activity.value))
+
 const climbs = computed(() => {
-  const source = activity.value?.climbs ?? hrmData.value?.[0]?.climbs ?? []
-  return normalizeClimbs(source)
+  const mode = climbAnalysisMode.value
+  if (mode === 'none') return []
+
+  const activitySegments = normalizeClimbs(activity.value?.climbs)
+  const hrmSegments = normalizeClimbs(hrmData.value?.[0]?.climbs)
+  const source = activitySegments.length ? activitySegments : hrmSegments
+  return filterClimbSegments(source, mode)
 })
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL
